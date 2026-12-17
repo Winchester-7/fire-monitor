@@ -575,15 +575,23 @@ async function loadEvents(){
 
 /* ---------- derived state ---------- */
 // Last contact = newest status or ping from the agent (ping every ~60 s since agent 1.1).
+function linkSec(){
+  const at=o=>o?(o._rt||o.ts):0, st=S.status, pg=S.ping;
+  const newest=pg&&(!st||at(pg)>=at(st))?pg:st;
+  const sec=!newest?900:newest===pg?Math.max(pg.sec||600,600):(st.sec||((st.hbMin||15)*60));
+  return {newest,sec,lim:(sec*1.5+300)*1000};
+}
 function online(){
   // time by the relay server's clock (the reception PC clock may be off by minutes)
   const at=o=>o?(o._rt||o.ts):0;
   const st=S.status, pg=S.ping, last=Math.max(at(st),at(pg));
   if(DEMO) return {ok:true,txt:'Ресепшен на связи',short:agoSec(last||Date.now()),last:last||Date.now()};
   if(!last) return {ok:false,txt:'Ожидание связи с ресепшеном',short:'ожидание',last:0};
-  const lim=pg?(Math.max(pg.sec||600,600)*2+120)*1000:(((st&&st.hbMin)||15)*1.6+3)*60e3, age=Date.now()-last;
+  // the newest message says when the next one comes: agent 1.2 sends only the status (sec = interval,
+  // it grows when the relay's daily limit runs low), agent 1.1 also sent pings
+  const {newest,sec,lim}=linkSec(), age=Date.now()-last;
   if(age>lim) return {ok:false,txt:'Нет связи с ресепшеном с '+hms(last),short:ago(last),last};
-  const fs=pg&&(!st||at(pg)>=at(st))?pg.fs:(st?st.firesec:true);
+  const fs=newest===pg?pg.fs:(st?st.firesec:true);
   if(fs===false) return {ok:false,txt:'FireSec не запущен на ресепшене',short:'FireSec выкл.',last};
   return {ok:true,txt:'Ресепшен на связи',short:agoSec(last),last};
 }
@@ -816,7 +824,7 @@ V.settings = ()=>{
    <div class="btns rv"><button class="btn or wide" onclick="testPush()">Проверить уведомление</button>
    <button class="btn gh wide" onclick="relayPoll().then(()=>toast('Обновлено'))">Обновить данные</button></div>
    <div class="sect rv"><span class="st">Как это работает</span></div>
-   <div class="gpanel rows rv"><div class="row"><div class="l" style="font-weight:400;font-size:13.5px;color:var(--wt-m)">Агент на компьютере ресепшена только читает состояние FireSec и сразу отправляет уведомление на этот iPhone через интернет. В пожарной системе ничего не меняется. Агент выходит на связь ${S.ping?'каждые 10 минут':'каждые '+((S.status&&S.status.hbMin)||15)+' минут'}: на главном экране видно точное время последней связи. Если связь пропадёт больше чем на ${S.ping?Math.round((Math.max(S.ping.sec||600,600)*2+120)/60):Math.round(((S.status&&S.status.hbMin)||15)*1.6+3)} минут, индикатор станет красным.</div></div></div>
+   <div class="gpanel rows rv"><div class="row"><div class="l" style="font-weight:400;font-size:13.5px;color:var(--wt-m)">Агент на компьютере ресепшена только читает состояние FireSec и сразу отправляет уведомление на этот iPhone через интернет. В пожарной системе ничего не меняется. Агент выходит на связь каждые ${Math.round(linkSec().sec/60)} минут: на главном экране видно точное время последней связи. Если связь пропадёт больше чем на ${Math.round(linkSec().lim/60e3)} минут, индикатор станет красным. Тревоги о пожаре приходят на телефон напрямую и от этого не зависят.</div></div></div>
    <div class="sect rv"><span class="st">Экран блокировки iPhone</span></div>
    <div class="gpanel rows rv"><div class="row"><div class="l" style="font-weight:400;font-size:13.5px;color:var(--wt-m)">Настоящий виджет на экран блокировки Apple разрешает только приложениям из App Store. Поэтому здесь сделано так: каждое уведомление заканчивается статусом здания («Здание: всё спокойно» или «🔥 1 🔧 2»), а на иконке Fire Monitor стоит число активных тревог и неисправностей. Звук push-уведомления — стандартный звук iPhone; своя сирена и вибрация звучат, когда открыт экран тревоги.</div></div></div>
    <div class="btns rv"><button class="btn gh wide" style="color:#ffb4a8" onclick="unpair()">Отключить этот телефон</button></div>`;
@@ -1015,8 +1023,8 @@ function demoData(){
       {t:'event',id:id+'c',ts:ts+(fast?(1+rnd()*6):(15+rnd()*40))*60e3,cleared:true,level:'fire',state:'Пожар',floor:z.floor,place:z.place,zoneNo:z.no,device:d.t,deviceName:d.n,guid:d.g,source:'device'});
     if(!fast&&rnd()<.3) S.events.push({t:'event',kind:'false',id:id+'f',ts:ts+3e5,level:'info',ref:[id],by:'Эрик',source:'app'})}
   S.events.sort((a,b)=>b.ts-a.ts);
-  S.status={t:'status',ts:now-120e3,firesec:true,statesOk:true,devices:407,subs:2,disabled:5,active:[],hbMin:15,pingSec:60,escSec:60,phones:[{name:'Эрик',tier:1},{name:'Директор',tier:2}]};
-  S.ping={t:'ping',ts:now-17e3,fs:true,ok:true,sec:600}; S.seen=now-26*3600e3;
+  S.status={t:'status',ts:now-120e3,firesec:true,statesOk:true,devices:407,subs:2,disabled:5,active:[],hbMin:15,sec:900,escSec:60,phones:[{name:'Эрик',tier:1},{name:'Директор',tier:2}]};
+  S.ping={t:'ping',ts:now-17e3,fs:true,ok:true,sec:900}; S.seen=now-26*3600e3;
   const mal=S.events.find(e=>e.level==='malfunction'&&!e.cleared); if(mal) S.status.active=[mal];
 }
 
